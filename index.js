@@ -305,7 +305,21 @@ app.post("/api/login", (req, res) => {
   return res.status(401).json({ ok: false, error: "Password salah. Sisa " + (LOGIN_MAX_FAILS - rec.count) + " percobaan." });
 });
 
-// semua /api/* di bawah baris ini WAJIB token valid (kecuali /api/login di atas)
+// NEW: tes koneksi server → Binance. Sengaja tanpa login: cuma nanya jam publik, gak nyentuh API key/akun.
+app.get("/api/ping", async (req, res) => {
+  const startedAt = Date.now();
+  const region = process.env.VERCEL_REGION || "local";
+  try {
+    const r = await fetch(`${BASE_URL}/fapi/v1/time`, { signal: AbortSignal.timeout(8000) });
+    const d = await r.json().catch(() => ({})); // respons blokir bisa berupa HTML, bukan JSON
+    const ok = r.ok && Boolean(d.serverTime);
+    res.status(ok ? 200 : 502).json({ ok, region, binanceStatus: r.status, latencyMs: Date.now() - startedAt });
+  } catch (err) {
+    res.status(502).json({ ok: false, region, binanceStatus: null, error: err.message });
+  }
+});
+
+// semua /api/* di bawah baris ini WAJIB token valid (kecuali /api/login & /api/ping di atas)
 app.use("/api", requireAuth);
 // --- END LOGIN GATE ---
 app.get("/api/balance", async (req, res) => {
@@ -810,5 +824,6 @@ app.post("/api/test-telegram", async (req, res) => {
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, "0.0.0.0", () => {
   console.log("✅ Server nyala!");
-  setInterval(checkAlerts, 5000);
+  // CHANGED: di Vercel gak ada proses 24 jam, jadi loop alert Telegram cuma jalan di luar Vercel
+  if (!process.env.VERCEL) setInterval(checkAlerts, 5000);
 });
